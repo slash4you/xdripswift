@@ -60,7 +60,7 @@ struct ContactImageTimeInRangeRenderer: View {
             context.draw(value, at: CGPoint(x: size.width / 2, y: size.height * 0.42), anchor: .center)
 
             let label = context.resolve(
-                Text("TIR 24h")
+                Text("TIR")
                     .font(.system(size: 40, weight: .semibold))
                     .foregroundColor(valueColor)
             )
