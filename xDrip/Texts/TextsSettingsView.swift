@@ -1052,6 +1052,10 @@ class Texts_SettingsView {
         return NSLocalizedString("settingsviews_contactImageUpdateInterval", tableName: filename, bundle: Bundle.main, value: "Update Interval", comment: "Contact Image Settings - text in row where user selects the minimum interval between two contact image updates")
     }()
 
+    static let contactImageShowTimeInRange: String = {
+        return NSLocalizedString("settingsviews_contactImageShowTimeInRange", tableName: filename, bundle: Bundle.main, value: "Show 24h TIR (2nd contact)", comment: "Contact Image Settings - text in row where user says if a second contact with the time in range of the last 24 hours should be created")
+    }()
+
     static let contactImageCreatedByString: String = {
         return NSLocalizedString("settingsviews_contactImageCreatedByString", tableName: filename, bundle: Bundle.main, value: "Contact automatically created by", comment: "Add a note to the contact so that user knows it was the app that automatically created it")
     }()

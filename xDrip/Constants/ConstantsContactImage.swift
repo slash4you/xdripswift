@@ -23,5 +23,17 @@ enum ConstantsContactImage {
     
     /// the vertical offset of the slope arrow (bigger number is higher)
     static let slopeArrowVerticalOffset: Double = -0.8
-    
+
+    /// given name of the second contact, used to display the 24h time in range
+    static let timeInRangeContactName = ConstantsHomeView.applicationName + " TIR"
+
+    /// minimum interval between two updates of the time in range contact
+    static let timeInRangeUpdateInterval: TimeInterval = 15 * 60
+
+    /// TIR >= this value is shown in the in range color (consensus target 70%)
+    static let timeInRangeGoodThreshold: Double = 70
+
+    /// TIR >= this value (and < good threshold) is shown in the not urgent color
+    static let timeInRangeWarningThreshold: Double = 50
+
 }

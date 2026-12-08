@@ -595,6 +595,7 @@
 "therapy.curves" = "Courbes IOB/COB";
 "settingsviews_displayTrendInContactImage" = "Tendance";
 "settingsviews_contactImageUpdateInterval" = "Intervalle de mise à jour";
+"settingsviews_contactImageShowTimeInRange" = "Afficher le TIR 24h (2e contact)";
 "homeScreen.layout" = "Disposition de l’accueil";
 "homeScreen.elapsed" = "Écoulée";
 "homeScreen.remaining" = "Restante";

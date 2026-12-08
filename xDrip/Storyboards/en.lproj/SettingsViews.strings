@@ -167,6 +167,7 @@
 "settingsviews_contactImageSectionTitle" = "Contact Image";
 "settingsviews_displayTrendInContactImage" = "Trend";
 "settingsviews_contactImageUpdateInterval" = "Update Interval";
+"settingsviews_contactImageShowTimeInRange" = "Show 24h TIR (2nd contact)";
 "settingsviews_contactImageCreatedByString" = "Contact automatically created by";
 "sectionTitleTrace" = "Issue Reporting";
 "sendTraceFile" = "Send by Email";

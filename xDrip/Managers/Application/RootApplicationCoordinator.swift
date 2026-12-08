@@ -1005,11 +1005,12 @@ import AppIntents
         // setup calendarManager
         calendarManager = CalendarManager(coreDataManager: coreDataManager)
         
-        // setup contactImageManager
-        contactImageManager = ContactImageManager(coreDataManager: coreDataManager)
-        
         // initialize statisticsManager
-        statisticsManager = StatisticsManager(coreDataManager: coreDataManager)
+        let statisticsManager = StatisticsManager(coreDataManager: coreDataManager)
+        self.statisticsManager = statisticsManager
+        
+        // setup contactImageManager
+        contactImageManager = ContactImageManager(coreDataManager: coreDataManager, statisticsManager: statisticsManager)
         
         // initialize watchManager
         watchManager = WatchManager(coreDataManager: coreDataManager, nightscoutSyncManager: nightscoutSyncManager!)

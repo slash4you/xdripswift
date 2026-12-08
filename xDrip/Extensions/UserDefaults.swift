@@ -493,6 +493,8 @@ extension UserDefaults {
         case useHighContrastContactImage = "useHighContrastContactImage"
         /// minimum interval in minutes between two contact image updates (1...5)
         case contactImageUpdateIntervalInMinutes = "contactImageUpdateIntervalInMinutes"
+        /// should a second contact with the 24h time in range be created/updated
+        case enableContactImageTimeInRange = "enableContactImageTimeInRange"
 
 
         // Other Settings (not user configurable)
@@ -2788,6 +2790,16 @@ extension UserDefaults {
         }
         set {
             set(min(max(newValue, 1), 5), forKey: Key.contactImageUpdateIntervalInMinutes.rawValue)
+        }
+    }
+
+    /// should a second contact image showing the time in range of the last 24 hours be maintained, default false
+    @objc dynamic var enableContactImageTimeInRange: Bool {
+        get {
+            return bool(forKey: Key.enableContactImageTimeInRange.rawValue)
+        }
+        set {
+            set(newValue, forKey: Key.enableContactImageTimeInRange.rawValue)
         }
     }
 

@@ -6,6 +6,9 @@ class ContactImageManager: NSObject {
     // Store the identifier key for UserDefaults
     private let contactIdentifierKey = "ContactImageManager.contactIdentifier"
     
+    // Store the identifier key of the time in range contact for UserDefaults
+    private let timeInRangeContactIdentifierKey = "ContactImageManager.timeInRangeContactIdentifier"
+    
     // MARK: - private properties
     
     /// CoreDataManager to use
@@ -13,6 +16,12 @@ class ContactImageManager: NSObject {
     
     /// BgReadingsAccessor instance
     private let bgReadingsAccessor:BgReadingsAccessor
+    
+    /// StatisticsManager instance, used to calculate the time in range shown in the second contact
+    private let statisticsManager: StatisticsManager
+    
+    /// timestamp of the last time in range contact update, used for throttling
+    private var lastTimeInRangeUpdate: Date?
     
     /// for logging
     private var log = OSLog(subsystem: ConstantsLog.subSystem, category: ConstantsLog.categoryContactImageManager)
@@ -31,8 +40,9 @@ class ContactImageManager: NSObject {
     
     // MARK: - initializer
     
-    init(coreDataManager: CoreDataManager) {
+    init(coreDataManager: CoreDataManager, statisticsManager: StatisticsManager) {
         self.coreDataManager = coreDataManager
+        self.statisticsManager = statisticsManager
         self.bgReadingsAccessor = BgReadingsAccessor(coreDataManager: coreDataManager)
         
         super.init()
@@ -41,6 +51,7 @@ class ContactImageManager: NSObject {
         UserDefaults.standard.addObserver(self, forKeyPath: UserDefaults.Key.displayTrendInContactImage.rawValue, options: .new, context: nil)
         UserDefaults.standard.addObserver(self, forKeyPath: UserDefaults.Key.useHighContrastContactImage.rawValue, options: .new, context: nil)
         UserDefaults.standard.addObserver(self, forKeyPath: UserDefaults.Key.contactImageUpdateIntervalInMinutes.rawValue, options: .new, context: nil)
+        UserDefaults.standard.addObserver(self, forKeyPath: UserDefaults.Key.enableContactImageTimeInRange.rawValue, options: .new, context: nil)
         UserDefaults.standard.addObserver(self, forKeyPath: UserDefaults.Key.bloodGlucoseUnitIsMgDl.rawValue, options: .new, context: nil)
         UserDefaults.standard.addObserver(self, forKeyPath: UserDefaults.Key.isMaster.rawValue, options: .new, context: nil)
         UserDefaults.standard.addObserver(self, forKeyPath: UserDefaults.Key.followerBackgroundKeepAliveType.rawValue, options: .new, context: nil)
@@ -51,6 +62,7 @@ class ContactImageManager: NSObject {
         UserDefaults.standard.removeObserver(self, forKeyPath: UserDefaults.Key.displayTrendInContactImage.rawValue)
         UserDefaults.standard.removeObserver(self, forKeyPath: UserDefaults.Key.useHighContrastContactImage.rawValue)
         UserDefaults.standard.removeObserver(self, forKeyPath: UserDefaults.Key.contactImageUpdateIntervalInMinutes.rawValue)
+        UserDefaults.standard.removeObserver(self, forKeyPath: UserDefaults.Key.enableContactImageTimeInRange.rawValue)
         UserDefaults.standard.removeObserver(self, forKeyPath: UserDefaults.Key.bloodGlucoseUnitIsMgDl.rawValue)
         UserDefaults.standard.removeObserver(self, forKeyPath: UserDefaults.Key.isMaster.rawValue)
         UserDefaults.standard.removeObserver(self, forKeyPath: UserDefaults.Key.followerBackgroundKeepAliveType.rawValue)
@@ -61,8 +73,10 @@ class ContactImageManager: NSObject {
     
     /// process new readings
     /// - new readings are throttled to the user's contact image update interval (1...5 minutes)
+    /// - the time in range contact is throttled to ConstantsContactImage.timeInRangeUpdateInterval
     public func processNewReading() {
         updateContact(minimumInterval: TimeInterval(UserDefaults.standard.contactImageUpdateIntervalInMinutes * 60))
+        updateTimeInRangeContact()
     }
     
     // MARK: - overriden functions
@@ -79,6 +93,7 @@ class ContactImageManager: NSObject {
     /// used by observevalue for UserDefaults.Key
     private func evaluateUserDefaultsChange(keyPathEnum: UserDefaults.Key) {
         updateContact()
+        updateTimeInRangeContact(force: true)
     }
     
     /// this function will perform the following actions:
@@ -150,13 +165,11 @@ class ContactImageManager: NSObject {
                 contactImageView = ContactImageRenderer(bgValue: 0, isMgDl: UserDefaults.standard.bloodGlucoseUnitIsMgDl, slopeArrow: "", bgRangeDescription: .inRange, valueIsUpToDate: false, useHighContrastContactImage: false, disableContactImage:  disableContactImage)
             }
 
-            guard let contactImageData = MainActor.assumeIsolated({ contactImageView.pngData() }) else {
+            guard let contactImageData = MainActor.assumeIsolated({ contactImageView.contactImagePNGData() }) else {
                 trace("in updateContact, failed to render contact image data", log: self.log, category: ConstantsLog.categoryContactImageManager, type: .error, troubleshooting: .detailed(.integration(name: .contactImage, activity: .failed)))
                 return
             }
             
-            // we're going to use the app name as the given name of the contact we want to use/create/update
-            let keyToFetch = [CNContactGivenNameKey, CNContactFamilyNameKey, CNContactOrganizationNameKey, CNContactImageDataKey] as [CNKeyDescriptor]
             var sensorDescription = UserDefaults.standard.activeSensorDescription ?? "Updated"
             if UserDefaults.standard.isMaster {
                 // Only the Organization field uses the sensor name. The contact keeps the app name.
@@ -171,96 +184,143 @@ class ContactImageManager: NSObject {
             }
             let updatedString = (UserDefaults.standard.isMaster ? sensorDescription : UserDefaults.standard.followerDataSourceType.description) + ": \(Date().formatted(date: .omitted, time: .shortened))"
 
-            // 1) Try identifier match first
-            let storedIdentifier = UserDefaults.standard.string(forKey: self.contactIdentifierKey)
-
-            if let storedIdentifier = storedIdentifier, !storedIdentifier.isEmpty {
-                let identifierPredicate = CNContact.predicateForContacts(withIdentifiers: [storedIdentifier])
-                let identifierMatches = (try? self.contactStore.unifiedContacts(matching: identifierPredicate, keysToFetch: keyToFetch)) ?? []
-
-                if let identifierMatchedContact = identifierMatches.first {
-                    if identifierMatchedContact.givenName != ConstantsHomeView.applicationName {
-                        trace("in updateContact, stored identifier matched a contact but givenName '%{public}@' did not match '%{public}@'. Updating anyway to preserve contact complication sync.", log: self.log, category: ConstantsLog.categoryContactImageManager, type: .error, identifierMatchedContact.givenName, ConstantsHomeView.applicationName)
-                    }
-
-                    if lastReading.count > 0 {
-                        trace("in updateContact, contact found using stored identifier. Updating the contact image to %{public}@%{public}@", log: self.log, category: ConstantsLog.categoryContactImageManager, type: .info, lastReading[0].finalValue.mgDlToMmolAndToString(mgDl: UserDefaults.standard.bloodGlucoseUnitIsMgDl), UserDefaults.standard.bloodGlucoseUnitIsMgDl ? Texts_Common.mgdl : Texts_Common.mmol)
-                    } else {
-                        trace("in updateContact, contact found using stored identifier. Updating the contact image (no BG data)", log: self.log, category: ConstantsLog.categoryContactImageManager, type: .info)
-                    }
-
-                    let saveRequest = CNSaveRequest()
-                    guard let mutableContact = identifierMatchedContact.mutableCopy() as? CNMutableContact else { return }
-                    mutableContact.imageData = contactImageData
-                    mutableContact.organizationName = updatedString
-                    saveRequest.update(mutableContact)
-                    self.executeSaveRequest(saveRequest: saveRequest)
-
-                    // Re-store identifier to keep the fast path stable
-                    UserDefaults.standard.set(identifierMatchedContact.identifier, forKey: self.contactIdentifierKey)
-
-                    return
-                } else {
-                    trace("in updateContact, no contact found for stored identifier '%{public}@'. Falling back to name search.", log: self.log, category: ConstantsLog.categoryContactImageManager, type: .error, storedIdentifier)
-                }
+            if lastReading.count > 0 {
+                trace("in updateContact, updating the contact image to %{public}@%{public}@", log: self.log, category: ConstantsLog.categoryContactImageManager, type: .info, lastReading[0].finalValue.mgDlToMmolAndToString(mgDl: UserDefaults.standard.bloodGlucoseUnitIsMgDl), UserDefaults.standard.bloodGlucoseUnitIsMgDl ? Texts_Common.mgdl : Texts_Common.mmol)
             } else {
-                trace("in updateContact, no stored contact identifier (or empty). Falling back to name search.", log: self.log, category: ConstantsLog.categoryContactImageManager, type: .info)
+                trace("in updateContact, updating the contact image (no BG data)", log: self.log, category: ConstantsLog.categoryContactImageManager, type: .info)
             }
 
-            // 2) Fallback: match by application name
-            let namePredicate = CNContact.predicateForContacts(matchingName: ConstantsHomeView.applicationName)
-            let nameMatches = (try? self.contactStore.unifiedContacts(matching: namePredicate, keysToFetch: keyToFetch)) ?? []
-
-            if let nameMatchedContact = nameMatches.first {
-                if nameMatches.count > 1 {
-                    trace("in updateContact, found %{public}d contacts matching '%{public}@'. Updating the first and leaving duplicates untouched.", log: self.log, category: ConstantsLog.categoryContactImageManager, type: .error, nameMatches.count, ConstantsHomeView.applicationName)
-                } else {
-                    trace("in updateContact, '%{public}@' contact found using application name. Updating.", log: self.log, category: ConstantsLog.categoryContactImageManager, type: .info, ConstantsHomeView.applicationName)
-                }
-
-                let saveRequest = CNSaveRequest()
-
-                guard let mutableContact = nameMatchedContact.mutableCopy() as? CNMutableContact else { return }
-                mutableContact.imageData = contactImageData
-                mutableContact.organizationName = updatedString
-                saveRequest.update(mutableContact)
-
-                self.executeSaveRequest(saveRequest: saveRequest)
-
-                // Store identifier for future updates (this is a real identifier from an existing unified contact)
-                UserDefaults.standard.set(nameMatchedContact.identifier, forKey: self.contactIdentifierKey)
-
+            // we're going to use the app name as the given name of the contact we want to use/create/update
+            self.saveContactImage(givenName: ConstantsHomeView.applicationName, identifierKey: self.contactIdentifierKey, imageData: contactImageData, organizationName: updatedString)
+        }
+    }
+    
+    /// updates the second contact with the time in range of the last 24 hours
+    /// - throttled to ConstantsContactImage.timeInRangeUpdateInterval as the 24h TIR changes slowly
+    /// - parameter force: if true, ignore the throttling (used when a setting changes)
+    private func updateTimeInRangeContact(force: Bool = false) {
+        guard UserDefaults.standard.enableContactImage, UserDefaults.standard.enableContactImageTimeInRange else { return }
+        // make sure we're in master mode OR in (follower mode WITHOUT keep-alive disabled)
+        guard UserDefaults.standard.isMaster || UserDefaults.standard.followerBackgroundKeepAliveType != .disabled else { return }
+        // authorization is requested by updateContact, so just check it here
+        guard CNContactStore.authorizationStatus(for: .contacts) == .authorized else { return }
+        
+        if !force, let lastTimeInRangeUpdate, Date().timeIntervalSince(lastTimeInRangeUpdate) < ConstantsContactImage.timeInRangeUpdateInterval { return }
+        lastTimeInRangeUpdate = Date()
+        
+        // callback is called on the main thread
+        statisticsManager.calculateStatistics(fromDate: Date(timeIntervalSinceNow: -24 * 3600)) { [weak self] statistics in
+            guard let self else { return }
+            
+            // the statistics are all zero if there are no readings in the period
+            let hasData = statistics.averageStatisticValue > 0
+            let contactImageView = ContactImageTimeInRangeRenderer(timeInRangePercentage: hasData ? statistics.inRangeStatisticValue : nil, useHighContrastContactImage: UserDefaults.standard.useHighContrastContactImage, disableContactImage: false)
+            
+            guard let contactImageData = MainActor.assumeIsolated({ contactImageView.contactImagePNGData() }) else {
+                trace("in updateTimeInRangeContact, failed to render contact image data", log: self.log, category: ConstantsLog.categoryContactImageManager, type: .error, troubleshooting: .detailed(.integration(name: .contactImage, activity: .failed)))
                 return
             }
-
-            // 3) No match by identifier or name: create a new contact
-            if lastReading.count > 0 {
-                trace("in updateContact, no existing contact found. Creating a new contact called '%{public}@' and adding a contact image with %{public}@ %{public}@", log: self.log, category: ConstantsLog.categoryContactImageManager, type: .info, ConstantsHomeView.applicationName, lastReading[0].finalValue.mgDlToMmolAndToString(mgDl: UserDefaults.standard.bloodGlucoseUnitIsMgDl), UserDefaults.standard.bloodGlucoseUnitIsMgDl ? Texts_Common.mgdl : Texts_Common.mmol)
-            } else {
-                trace("in updateContact, no existing contact found. Creating a new contact called '%{public}@' with empty contact image (no BG data)", log: self.log, category: ConstantsLog.categoryContactImageManager, type: .info, ConstantsHomeView.applicationName)
-            }
-
-            let contactToCreate = CNMutableContact()
-            contactToCreate.givenName = ConstantsHomeView.applicationName
-            contactToCreate.imageData = contactImageData
-            contactToCreate.organizationName = updatedString
-
-            let saveRequest = CNSaveRequest()
-            saveRequest.add(contactToCreate, toContainerWithIdentifier: nil)
-            self.executeSaveRequest(saveRequest: saveRequest)
-
-            // After creating, fetch by name once and store the resulting identifier (avoid storing empty identifier before save)
-            let postCreateMatches = (try? self.contactStore.unifiedContacts(matching: namePredicate, keysToFetch: keyToFetch)) ?? []
-            if let postCreateContact = postCreateMatches.first {
-                UserDefaults.standard.set(postCreateContact.identifier, forKey: self.contactIdentifierKey)
-
-                if postCreateMatches.count > 1 {
-                    // If duplicates exist even after create, clean them up on the next cycle
-                    trace("in updateContact, after creating contact found %{public}d matches for '%{public}@'. Duplicates may exist.", log: self.log, category: ConstantsLog.categoryContactImageManager, type: .error, postCreateMatches.count, ConstantsHomeView.applicationName)
+            
+            trace("in updateTimeInRangeContact, updating the time in range contact image to %{public}@%%", log: self.log, category: ConstantsLog.categoryContactImageManager, type: .info, hasData ? Int(statistics.inRangeStatisticValue.rounded()).description : "--")
+            
+            let updatedString = "TIR 24h: \(Date().formatted(date: .omitted, time: .shortened))"
+            
+            self.saveContactImage(givenName: ConstantsContactImage.timeInRangeContactName, identifierKey: self.timeInRangeContactIdentifierKey, imageData: contactImageData, organizationName: updatedString)
+        }
+    }
+    
+    /// finds the contact and updates its image and organization name, or creates the contact if it doesn't exist yet
+    /// - first tries the identifier stored in UserDefaults, then the exact given name, otherwise creates a new contact
+    /// - parameters:
+    ///     - givenName: given name of the contact
+    ///     - identifierKey: UserDefaults key used to store the contact identifier
+    ///     - imageData: png data of the contact image
+    ///     - organizationName: text shown in the organization field of the contact
+    private func saveContactImage(givenName: String, identifierKey: String, imageData: Data, organizationName: String) {
+        let keyToFetch = [CNContactGivenNameKey, CNContactFamilyNameKey, CNContactOrganizationNameKey, CNContactImageDataKey] as [CNKeyDescriptor]
+        
+        // 1) Try identifier match first
+        let storedIdentifier = UserDefaults.standard.string(forKey: identifierKey)
+        
+        if let storedIdentifier = storedIdentifier, !storedIdentifier.isEmpty {
+            let identifierPredicate = CNContact.predicateForContacts(withIdentifiers: [storedIdentifier])
+            let identifierMatches = (try? self.contactStore.unifiedContacts(matching: identifierPredicate, keysToFetch: keyToFetch)) ?? []
+            
+            if let identifierMatchedContact = identifierMatches.first {
+                if identifierMatchedContact.givenName != givenName {
+                    trace("in saveContactImage, stored identifier matched a contact but givenName '%{public}@' did not match '%{public}@'. Updating anyway to preserve contact complication sync.", log: self.log, category: ConstantsLog.categoryContactImageManager, type: .error, identifierMatchedContact.givenName, givenName)
                 }
+                
+                trace("in saveContactImage, '%{public}@' contact found using stored identifier. Updating.", log: self.log, category: ConstantsLog.categoryContactImageManager, type: .info, givenName)
+                
+                let saveRequest = CNSaveRequest()
+                guard let mutableContact = identifierMatchedContact.mutableCopy() as? CNMutableContact else { return }
+                mutableContact.imageData = imageData
+                mutableContact.organizationName = organizationName
+                saveRequest.update(mutableContact)
+                self.executeSaveRequest(saveRequest: saveRequest)
+                
+                // Re-store identifier to keep the fast path stable
+                UserDefaults.standard.set(identifierMatchedContact.identifier, forKey: identifierKey)
+                
+                return
             } else {
-                trace("in updateContact, after creating contact could not re-fetch '%{public}@' by name to store identifier.", log: self.log, category: ConstantsLog.categoryContactImageManager, type: .error, ConstantsHomeView.applicationName)
+                trace("in saveContactImage, no contact found for stored identifier '%{public}@'. Falling back to name search.", log: self.log, category: ConstantsLog.categoryContactImageManager, type: .error, storedIdentifier)
             }
+        } else {
+            trace("in saveContactImage, no stored contact identifier (or empty) for '%{public}@'. Falling back to name search.", log: self.log, category: ConstantsLog.categoryContactImageManager, type: .info, givenName)
+        }
+        
+        // 2) Fallback: match by given name
+        // predicateForContacts(matchingName:) is not an exact match (the app name also matches the time in range contact), so filter on the exact given name
+        let namePredicate = CNContact.predicateForContacts(matchingName: givenName)
+        let nameMatches = ((try? self.contactStore.unifiedContacts(matching: namePredicate, keysToFetch: keyToFetch)) ?? []).filter { $0.givenName == givenName }
+        
+        if let nameMatchedContact = nameMatches.first {
+            if nameMatches.count > 1 {
+                trace("in saveContactImage, found %{public}d contacts matching '%{public}@'. Updating the first and leaving duplicates untouched.", log: self.log, category: ConstantsLog.categoryContactImageManager, type: .error, nameMatches.count, givenName)
+            } else {
+                trace("in saveContactImage, '%{public}@' contact found using name. Updating.", log: self.log, category: ConstantsLog.categoryContactImageManager, type: .info, givenName)
+            }
+            
+            let saveRequest = CNSaveRequest()
+            
+            guard let mutableContact = nameMatchedContact.mutableCopy() as? CNMutableContact else { return }
+            mutableContact.imageData = imageData
+            mutableContact.organizationName = organizationName
+            saveRequest.update(mutableContact)
+            
+            self.executeSaveRequest(saveRequest: saveRequest)
+            
+            // Store identifier for future updates (this is a real identifier from an existing unified contact)
+            UserDefaults.standard.set(nameMatchedContact.identifier, forKey: identifierKey)
+            
+            return
+        }
+        
+        // 3) No match by identifier or name: create a new contact
+        trace("in saveContactImage, no existing contact found. Creating a new contact called '%{public}@'", log: self.log, category: ConstantsLog.categoryContactImageManager, type: .info, givenName)
+        
+        let contactToCreate = CNMutableContact()
+        contactToCreate.givenName = givenName
+        contactToCreate.imageData = imageData
+        contactToCreate.organizationName = organizationName
+        
+        let saveRequest = CNSaveRequest()
+        saveRequest.add(contactToCreate, toContainerWithIdentifier: nil)
+        self.executeSaveRequest(saveRequest: saveRequest)
+        
+        // After creating, fetch by name once and store the resulting identifier (avoid storing empty identifier before save)
+        let postCreateMatches = ((try? self.contactStore.unifiedContacts(matching: namePredicate, keysToFetch: keyToFetch)) ?? []).filter { $0.givenName == givenName }
+        if let postCreateContact = postCreateMatches.first {
+            UserDefaults.standard.set(postCreateContact.identifier, forKey: identifierKey)
+            
+            if postCreateMatches.count > 1 {
+                // If duplicates exist even after create, clean them up on the next cycle
+                trace("in saveContactImage, after creating contact found %{public}d matches for '%{public}@'. Duplicates may exist.", log: self.log, category: ConstantsLog.categoryContactImageManager, type: .error, postCreateMatches.count, givenName)
+            }
+        } else {
+            trace("in saveContactImage, after creating contact could not re-fetch '%{public}@' by name to store identifier.", log: self.log, category: ConstantsLog.categoryContactImageManager, type: .error, givenName)
         }
     }
     

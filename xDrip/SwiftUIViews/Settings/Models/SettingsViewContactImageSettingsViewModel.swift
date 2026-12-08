@@ -15,6 +15,9 @@ fileprivate enum Setting: Int, CaseIterable {
     
     /// minimum interval in minutes between two contact image updates
     case updateInterval = 3
+    
+    /// should a second contact with the time in range of the last 24 hours be maintained yes or no
+    case showTimeInRange = 4
 }
 
 class SettingsViewContactImageSettingsViewModel: NSObject, SettingsViewModelProtocol {
@@ -34,6 +37,7 @@ class SettingsViewContactImageSettingsViewModel: NSObject, SettingsViewModelProt
             nativeSettingsRow(id: "contactImage.displayTrend", index: Setting.displayTrend.rawValue, sectionID: sectionID, isVisible: contactImageRowsVisible),
             nativeSettingsRow(id: "contactImage.useHighContrastContactImage", index: Setting.useHighContrastContactImage.rawValue, sectionID: sectionID, isVisible: contactImageRowsVisible),
             nativeSettingsRow(id: "contactImage.updateInterval", index: Setting.updateInterval.rawValue, sectionID: sectionID, isVisible: contactImageRowsVisible),
+            nativeSettingsRow(id: "contactImage.showTimeInRange", index: Setting.showTimeInRange.rawValue, sectionID: sectionID, isVisible: contactImageRowsVisible),
             SettingsRow(
                 id: "contactImage.preview",
                 title: Texts_SettingsView.contactImageSectionTitle,
@@ -84,6 +88,9 @@ class SettingsViewContactImageSettingsViewModel: NSObject, SettingsViewModelProt
             
         case .updateInterval:
             return Texts_SettingsView.contactImageUpdateInterval
+            
+        case .showTimeInRange:
+            return Texts_SettingsView.contactImageShowTimeInRange
         }
     }
     
@@ -94,7 +101,7 @@ class SettingsViewContactImageSettingsViewModel: NSObject, SettingsViewModelProt
         case .updateInterval:
             return .disclosure
             
-        case .enableContactImage, .displayTrend, .useHighContrastContactImage:
+        case .enableContactImage, .displayTrend, .useHighContrastContactImage, .showTimeInRange:
             return .none
         }
     }
@@ -119,7 +126,7 @@ class SettingsViewContactImageSettingsViewModel: NSObject, SettingsViewModelProt
             // check if enabled and (in follower and keep-alive is not using a heartbeat)). If so, show a warning. If not, then don't show anything
             return (UserDefaults.standard.enableContactImage && !UserDefaults.standard.isMaster && UserDefaults.standard.followerBackgroundKeepAliveType == .disabled) ? "⚠️ " : nil
             
-        case .displayTrend, .useHighContrastContactImage:
+        case .displayTrend, .useHighContrastContactImage, .showTimeInRange:
             return nil
             
         case .updateInterval:
@@ -154,6 +161,15 @@ class SettingsViewContactImageSettingsViewModel: NSObject, SettingsViewModelProt
                     guard let self else { return }
                     trace("useHighContrastContactImage changed by user to %{public}@", log: self.log, category: ConstantsLog.categorySettingsViewContactImageSettingsViewModel, type: .info, isOn.description)
                     UserDefaults.standard.useHighContrastContactImage = isOn
+                }
+            )
+        case .showTimeInRange:
+            return SettingsToggleControl(
+                isOn: { UserDefaults.standard.enableContactImageTimeInRange },
+                setIsOn: { [weak self] isOn in
+                    guard let self else { return }
+                    trace("enableContactImageTimeInRange changed by user to %{public}@", log: self.log, category: ConstantsLog.categorySettingsViewContactImageSettingsViewModel, type: .info, isOn.description)
+                    UserDefaults.standard.enableContactImageTimeInRange = isOn
                 }
             )
         case .updateInterval:

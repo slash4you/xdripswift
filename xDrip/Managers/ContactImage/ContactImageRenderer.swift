@@ -132,10 +132,12 @@ struct ContactImageRenderer: View {
         }
         .frame(width: 256, height: 256)
     }
+}
 
-    /// Renders the contact image directly to PNG data without creating a UIKit image.
+extension View {
+    /// Renders a contact image view directly to PNG data without creating a UIKit image.
     @MainActor
-    func pngData() -> Data? {
+    func contactImagePNGData() -> Data? {
         let renderer = ImageRenderer(content: self)
         renderer.scale = 1
 
