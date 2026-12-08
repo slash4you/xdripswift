@@ -594,6 +594,7 @@
 "therapy.summary" = "Résumé du traitement";
 "therapy.curves" = "Courbes IOB/COB";
 "settingsviews_displayTrendInContactImage" = "Tendance";
+"settingsviews_contactImageUpdateInterval" = "Intervalle de mise à jour";
 "homeScreen.layout" = "Disposition de l’accueil";
 "homeScreen.elapsed" = "Écoulée";
 "homeScreen.remaining" = "Restante";

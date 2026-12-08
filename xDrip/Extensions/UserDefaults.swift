@@ -491,6 +491,8 @@ extension UserDefaults {
         case displayTrendInContactImage = "displayTrendInContactImage"
         /// should a black/white contact image be used? Useful to display nicely in watchfaces with a colour tint (i.e. not multicolor)
         case useHighContrastContactImage = "useHighContrastContactImage"
+        /// minimum interval in minutes between two contact image updates (1...5)
+        case contactImageUpdateIntervalInMinutes = "contactImageUpdateIntervalInMinutes"
 
 
         // Other Settings (not user configurable)
@@ -2776,6 +2778,16 @@ extension UserDefaults {
         }
         set {
             set(newValue, forKey: Key.useHighContrastContactImage.rawValue)
+        }
+    }
+
+    /// minimum interval in minutes between two contact image updates, limited to 1...5, default 1
+    @objc dynamic var contactImageUpdateIntervalInMinutes: Int {
+        get {
+            return min(max(integer(forKey: Key.contactImageUpdateIntervalInMinutes.rawValue), 1), 5)
+        }
+        set {
+            set(min(max(newValue, 1), 5), forKey: Key.contactImageUpdateIntervalInMinutes.rawValue)
         }
     }
 

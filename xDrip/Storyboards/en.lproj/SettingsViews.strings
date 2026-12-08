@@ -166,6 +166,7 @@
 "settingsviews_infoContactsAccessRestricted" = "You cannot give authorization to %@ to access your contacts. This is possibly due to active restrictions such as parental controls being in place.";
 "settingsviews_contactImageSectionTitle" = "Contact Image";
 "settingsviews_displayTrendInContactImage" = "Trend";
+"settingsviews_contactImageUpdateInterval" = "Update Interval";
 "settingsviews_contactImageCreatedByString" = "Contact automatically created by";
 "sectionTitleTrace" = "Issue Reporting";
 "sendTraceFile" = "Send by Email";

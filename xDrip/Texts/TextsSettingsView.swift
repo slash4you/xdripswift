@@ -1048,6 +1048,10 @@ class Texts_SettingsView {
         return NSLocalizedString("settingsviews_useHighContrastContactImage", tableName: filename, bundle: Bundle.main, value: "High Contrast", comment: "Contact Image Settings - text in row where user needs to say if they prefer to use a high contrast contact image or not")
     }()
     
+    static let contactImageUpdateInterval: String = {
+        return NSLocalizedString("settingsviews_contactImageUpdateInterval", tableName: filename, bundle: Bundle.main, value: "Update Interval", comment: "Contact Image Settings - text in row where user selects the minimum interval between two contact image updates")
+    }()
+
     static let contactImageCreatedByString: String = {
         return NSLocalizedString("settingsviews_contactImageCreatedByString", tableName: filename, bundle: Bundle.main, value: "Contact automatically created by", comment: "Add a note to the contact so that user knows it was the app that automatically created it")
     }()

@@ -19,7 +19,10 @@ class ContactImageManager: NSObject {
     
     private var queue = DispatchQueue(label: "PhoneContactUpdater")
     
-    private let debouncer = Debouncer(delay: 3.0) // 3-second debounce
+    /// minimum delay between two updates triggered by settings changes or the fallback timer
+    private let minimumUpdateDelay: TimeInterval = 3.0
+    
+    private lazy var debouncer = Debouncer(delay: minimumUpdateDelay)
     
     private var workItem: DispatchWorkItem?
     
@@ -37,6 +40,7 @@ class ContactImageManager: NSObject {
         UserDefaults.standard.addObserver(self, forKeyPath: UserDefaults.Key.enableContactImage.rawValue, options: .new, context: nil)
         UserDefaults.standard.addObserver(self, forKeyPath: UserDefaults.Key.displayTrendInContactImage.rawValue, options: .new, context: nil)
         UserDefaults.standard.addObserver(self, forKeyPath: UserDefaults.Key.useHighContrastContactImage.rawValue, options: .new, context: nil)
+        UserDefaults.standard.addObserver(self, forKeyPath: UserDefaults.Key.contactImageUpdateIntervalInMinutes.rawValue, options: .new, context: nil)
         UserDefaults.standard.addObserver(self, forKeyPath: UserDefaults.Key.bloodGlucoseUnitIsMgDl.rawValue, options: .new, context: nil)
         UserDefaults.standard.addObserver(self, forKeyPath: UserDefaults.Key.isMaster.rawValue, options: .new, context: nil)
         UserDefaults.standard.addObserver(self, forKeyPath: UserDefaults.Key.followerBackgroundKeepAliveType.rawValue, options: .new, context: nil)
@@ -46,6 +50,7 @@ class ContactImageManager: NSObject {
         UserDefaults.standard.removeObserver(self, forKeyPath: UserDefaults.Key.enableContactImage.rawValue)
         UserDefaults.standard.removeObserver(self, forKeyPath: UserDefaults.Key.displayTrendInContactImage.rawValue)
         UserDefaults.standard.removeObserver(self, forKeyPath: UserDefaults.Key.useHighContrastContactImage.rawValue)
+        UserDefaults.standard.removeObserver(self, forKeyPath: UserDefaults.Key.contactImageUpdateIntervalInMinutes.rawValue)
         UserDefaults.standard.removeObserver(self, forKeyPath: UserDefaults.Key.bloodGlucoseUnitIsMgDl.rawValue)
         UserDefaults.standard.removeObserver(self, forKeyPath: UserDefaults.Key.isMaster.rawValue)
         UserDefaults.standard.removeObserver(self, forKeyPath: UserDefaults.Key.followerBackgroundKeepAliveType.rawValue)
@@ -55,8 +60,9 @@ class ContactImageManager: NSObject {
     // MARK: - public functions
     
     /// process new readings
+    /// - new readings are throttled to the user's contact image update interval (1...5 minutes)
     public func processNewReading() {
-        updateContact()
+        updateContact(minimumInterval: TimeInterval(UserDefaults.standard.contactImageUpdateIntervalInMinutes * 60))
     }
     
     // MARK: - overriden functions
@@ -81,12 +87,13 @@ class ContactImageManager: NSObject {
     /// - check if a valid contact (with the same name as the app) exists. If so, update it with a png image of the image view
     /// - if a valid contact doesn't yet exist, create one with the app name and add a png image of the image view
     /// - schedule a 5-6 minute timer to repeat the above (just in case the function isn't updated again by the root view controller)
-    private func updateContact() {
+    /// - parameter minimumInterval: minimum time since the previous update before the contact is updated again. Readings received in between are coalesced and the latest one is rendered when the interval has elapsed
+    private func updateContact(minimumInterval: TimeInterval? = nil) {
         guard UserDefaults.standard.enableContactImage else { return }
         // make sure we're in master mode OR in (follower mode WITHOUT keep-alive disabled)
         guard UserDefaults.standard.isMaster || (!UserDefaults.standard.isMaster && UserDefaults.standard.followerBackgroundKeepAliveType != .disabled) else { return }
         
-        debouncer.debounce {
+        debouncer.debounce(delay: minimumInterval ?? minimumUpdateDelay) {
             self.workItem?.cancel()
             self.workItem = nil
             
@@ -299,7 +306,10 @@ extension ContactImageManager {
             self.queue = queue
         }
         
-        func debounce(_ block: @escaping () -> Void) {
+        /// - parameter delay: overrides the default delay for this call
+        func debounce(delay: TimeInterval? = nil, _ block: @escaping () -> Void) {
+            let delay = delay ?? self.delay
+            
             workItem?.cancel()
             
             let workItem = DispatchWorkItem(block: {

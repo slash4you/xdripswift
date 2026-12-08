@@ -12,6 +12,9 @@ fileprivate enum Setting: Int, CaseIterable {
     
     /// should a black/white contact image be used? yes or no
     case useHighContrastContactImage = 2
+    
+    /// minimum interval in minutes between two contact image updates
+    case updateInterval = 3
 }
 
 class SettingsViewContactImageSettingsViewModel: NSObject, SettingsViewModelProtocol {
@@ -30,6 +33,7 @@ class SettingsViewContactImageSettingsViewModel: NSObject, SettingsViewModelProt
             nativeSettingsRow(id: "contactImage.enableContactImage", index: Setting.enableContactImage.rawValue, sectionID: sectionID),
             nativeSettingsRow(id: "contactImage.displayTrend", index: Setting.displayTrend.rawValue, sectionID: sectionID, isVisible: contactImageRowsVisible),
             nativeSettingsRow(id: "contactImage.useHighContrastContactImage", index: Setting.useHighContrastContactImage.rawValue, sectionID: sectionID, isVisible: contactImageRowsVisible),
+            nativeSettingsRow(id: "contactImage.updateInterval", index: Setting.updateInterval.rawValue, sectionID: sectionID, isVisible: contactImageRowsVisible),
             SettingsRow(
                 id: "contactImage.preview",
                 title: Texts_SettingsView.contactImageSectionTitle,
@@ -77,13 +81,22 @@ class SettingsViewContactImageSettingsViewModel: NSObject, SettingsViewModelProt
             
         case .useHighContrastContactImage:
             return Texts_SettingsView.useHighContrastContactImage
+            
+        case .updateInterval:
+            return Texts_SettingsView.contactImageUpdateInterval
         }
     }
     
     func accessoryType(index: Int) -> SettingsAccessory {
-        guard let _ = Setting(rawValue: index) else { fatalError("Unexpected Section") }
+        guard let setting = Setting(rawValue: index) else { fatalError("Unexpected Section") }
         
-        return .none
+        switch setting {
+        case .updateInterval:
+            return .disclosure
+            
+        case .enableContactImage, .displayTrend, .useHighContrastContactImage:
+            return .none
+        }
     }
     
     func detailedText(index: Int) -> String? {
@@ -108,6 +121,9 @@ class SettingsViewContactImageSettingsViewModel: NSObject, SettingsViewModelProt
             
         case .displayTrend, .useHighContrastContactImage:
             return nil
+            
+        case .updateInterval:
+            return UserDefaults.standard.contactImageUpdateIntervalInMinutes.description + " " + Texts_Common.minutes
         }
     }
 
@@ -140,6 +156,8 @@ class SettingsViewContactImageSettingsViewModel: NSObject, SettingsViewModelProt
                     UserDefaults.standard.useHighContrastContactImage = isOn
                 }
             )
+        case .updateInterval:
+            return nil
         }
     }
 
@@ -254,6 +272,19 @@ class SettingsViewContactImageSettingsViewModel: NSObject, SettingsViewModelProt
                 trace("unknown case returned when authorizing CNContactStore ", log: self.log, category: ConstantsLog.categorySettingsViewContactImageSettingsViewModel, type: .error)
                 return .nothing
             }
+            
+        case .updateInterval:
+            let options = Array(1...5)
+            let data = options.map { $0.description + " " + Texts_Common.minutes }
+            let selectedRow = options.firstIndex(of: UserDefaults.standard.contactImageUpdateIntervalInMinutes)
+            
+            return .selectFromList(title: Texts_SettingsView.contactImageUpdateInterval, data: data, selectedRow: selectedRow, actionTitle: nil, cancelTitle: nil, actionHandler: { [weak self] index in
+                guard index >= 0, index < options.count else { return }
+                if let self {
+                    trace("contactImageUpdateIntervalInMinutes changed by user to %{public}@", log: self.log, category: ConstantsLog.categorySettingsViewContactImageSettingsViewModel, type: .info, options[index].description)
+                }
+                UserDefaults.standard.contactImageUpdateIntervalInMinutes = options[index]
+            }, cancelHandler: nil, didSelectRowHandler: nil)
             
         default:
             return .nothing
